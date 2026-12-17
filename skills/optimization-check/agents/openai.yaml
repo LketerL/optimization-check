@@ -1,0 +1,4 @@
+interface:
+  display_name: "负优化检测"
+  short_description: "先逐项检查普通与目标任务的最终成品，再比较耗时、用量与维护成本"
+  default_prompt: "用 $optimization-check 比较优化前后的实际成品，先指出质量变化和证据，再判断效率收益是否值得。"
