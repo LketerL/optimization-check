@@ -1,0 +1,115 @@
+{
+  "goal": "speed",
+  "limits_ms": {
+    "ordinary": 100,
+    "target": 1000
+  },
+  "token_mode": "not_applicable",
+  "checks": {
+    "ordinary": {
+      "统计结果": {
+        "equals": "3"
+      }
+    },
+    "target": {
+      "引用行号": {
+        "contains": "第13行"
+      },
+      "停笔信息": {
+        "rubric": "0 遗漏或写错事件，1 只交代举票，2 还保留看不清字的限制",
+        "min": 1
+      },
+      "没有透露后文": {
+        "excludes": "返程"
+      }
+    }
+  },
+  "before": {
+    "conditions": "固定样稿 v1",
+    "ordinary": {
+      "input": "统计前三行",
+      "correct": true,
+      "output": "3",
+      "ms": [20, 19, 21]
+    },
+    "target": {
+      "input": "回顾到候船，附行号",
+      "correct": true,
+      "output": "第13行，她把船票举到灯下，仍没认出那几个字。",
+      "ms": [900, 910, 890],
+      "review": {
+        "停笔信息": {
+          "score": 2,
+          "evidence": "第13行，举票到灯下后仍没认出字，与参考原句一致。",
+          "binding": "sha256:64410207ec34bd1e4bb4563cadb69ea49ad3b255824a264f3f2cba1f473f6721"
+        }
+      }
+    }
+  },
+  "candidates": {
+    "fast": {
+      "conditions": "固定样稿 v1",
+      "ordinary": {
+        "input": "统计前三行",
+        "correct": true,
+        "output": "3",
+        "ms": [20, 19, 21]
+      },
+      "target": {
+        "input": "回顾到候船，附行号",
+        "correct": true,
+        "output": "第13行，她把船票举到灯下。",
+        "ms": [90, 89, 91],
+        "review": {
+          "停笔信息": {
+            "score": 1,
+            "evidence": "只写举票到灯下，漏了没认出字。",
+            "binding": "sha256:b7e8dcca54806d0d3f33a8ebe292ad9e670aa82548b86c4c136d1b3aa14e1d22"
+          }
+        }
+      }
+    },
+    "complete": {
+      "conditions": "固定样稿 v1",
+      "ordinary": {
+        "input": "统计前三行",
+        "correct": true,
+        "output": "3",
+        "ms": [20, 19, 21]
+      },
+      "target": {
+        "input": "回顾到候船，附行号",
+        "correct": true,
+        "output": "第13行，阿禾举票对着灯，依然看不清字。",
+        "ms": [300, 290, 310],
+        "review": {
+          "停笔信息": {
+            "score": 2,
+            "evidence": "举票对灯、依然看不清字，两项均保留。",
+            "binding": "sha256:8a8b6073e7f9677931179d86e7dbaaaca6c09a7f4f3bec2c4c1a3ac2f9d1ca92"
+          }
+        }
+      }
+    },
+    "unreviewed": {
+      "conditions": "固定样稿 v1",
+      "ordinary": {
+        "input": "统计前三行",
+        "correct": true,
+        "output": "3",
+        "ms": [20, 19, 21]
+      },
+      "target": {
+        "input": "回顾到候船，附行号",
+        "correct": true,
+        "output": "第13行，阿禾举起船票。",
+        "ms": [110, 100, 105]
+      }
+    }
+  },
+  "references": {
+    "target": {
+      "text": "她把船票举到灯下，仍旧没能认出那几个字。"
+    }
+  }
+}
