@@ -1,0 +1,66 @@
+{
+  "limits_ms": {
+    "ordinary": 100,
+    "target": 500
+  },
+  "token_mode": "not_applicable",
+  "before": {
+    "conditions": "本机 A / 同一份数据 / 独立启动",
+    "ordinary": {
+      "input": "单文件统计",
+      "correct": true,
+      "ms": [78, 80, 81, 82, 79],
+      "output": "12"
+    },
+    "target": {
+      "input": "批量检索",
+      "correct": true,
+      "ms": [890, 900, 920, 910, 880],
+      "output": "甲.md:3\n乙.md:9"
+    }
+  },
+  "candidates": {
+    "A": {
+      "conditions": "本机 A / 同一份数据 / 独立启动",
+      "ordinary": {
+        "input": "单文件统计",
+        "correct": true,
+        "ms": [177, 180, 181, 183, 179],
+        "output": "12"
+      },
+      "target": {
+        "input": "批量检索",
+        "correct": true,
+        "ms": [280, 290, 300, 310, 320],
+        "output": "甲.md:3\n乙.md:9"
+      }
+    },
+    "B": {
+      "conditions": "本机 A / 同一份数据 / 独立启动",
+      "ordinary": {
+        "input": "单文件统计",
+        "correct": true,
+        "ms": [79, 80, 83, 81, 82],
+        "output": "12"
+      },
+      "target": {
+        "input": "批量检索",
+        "correct": true,
+        "ms": [305, 315, 320, 325, 330],
+        "output": "甲.md:3\n乙.md:9"
+      }
+    }
+  },
+  "checks": {
+    "ordinary": {
+      "统计结果": {
+        "equals": "12"
+      }
+    },
+    "target": {
+      "有序命中列表": {
+        "equals": "甲.md:3\n乙.md:9"
+      }
+    }
+  }
+}
