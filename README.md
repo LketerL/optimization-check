@@ -62,7 +62,7 @@ A 让批量检索快了很多，却把一次普通统计拖到了预算以外。
 
 ## 离线核算
 
-**v0.4**　[compare.py](skills/optimization-check/scripts/compare.py) 每次核算先运行错误样例和正确对照，再核验当前成品和评审依据。只改计时可以复用评分。改动成品、判据、输入或参考后，按[复评和自检](skills/optimization-check/references/reviews.md)补充本次评审。无绑定的旧评分不再作为证据，历史原件保留。脚本仅需 Python 3.10 以上版本的标准库。常规核算只读数据及显式指定的文件，不联网、不调用模型。只有主动使用 --record 和 --out 时才新建复评副本。
+**v0.5**　[compare.py](skills/optimization-check/scripts/compare.py) 每次核算先运行错误样例和正确对照，再核验当前成品和评审依据。只改计时可以复用评分。改动成品、判据、输入或参考后，按[复评和自检](skills/optimization-check/references/reviews.md)补充本次评审。无绑定的旧评分不再作为证据，历史原件保留。脚本仅需 Python 3.10 以上版本的标准库。常规核算只读数据及显式指定的文件，不联网、不调用模型。只有主动使用 --record 和 --out 时才新建复评副本。
 
 在本目录中执行。Windows 可将 `python` 换成 `py -3`。
 
@@ -92,13 +92,31 @@ python -I -B -X utf8 skills/optimization-check/scripts/compare.py --self-test --
 | `rubric` 和 `min` | 需要人判断的维度要写清评分依据及最低合格值，分数越高越好。要求来自具体任务，不能看到结果后再改。 |
 | review | 每个判据有独立的 score、evidence、binding。使用 --request 获取空表，重新核对后使用 --record 和 --out 写入新副本，再核算。旧评语不能自动绑定。 |
 | artifact 和 references | 成品可在场景中声明文件标识。顶层 references 按场景声明 text 或 artifact 作为参考。用 --asset 标识=路径 显式提供本次实际文件。对同名文件重新计算摘要，详见[完整用法](skills/optimization-check/references/reviews.md)。 |
-| `goal` | 默认 `quality_first` 先看目标成品是否改善，质量相当时才要求提速。明确选 `quality` 必须证实质量提升，明确选 `speed` 必须证实提速。三种模式都不允许任一约定质量项退化。 |
-| `ms` 和 `limits_ms` | 每种任务前后提供等量毫秒样本，至少两次，分别给定中位数上限。单份成品仅代表输出一致的重复测量。若每次成品不同，逐份保留和核查，不挑最好的一份。 |
+| `goal` | 默认 `quality_first` 先看目标成品是否改善，质量相当时才要求提速。明确选 `quality` 必须证实质量提升，明确选 `speed` 必须证实提速；明确选 `tokens` 必须证实 Token 节省、耗时符合预算。各模式都不允许任一约定质量项退化。 |
+| `ms` 和 `limits_ms` | 每种任务前后提供等量毫秒样本，至少两次，分别给定中位数上限。 |
+| `limits_max_ms` | 可选：按场景设置单次最高耗时上限，任一次突破即 FAIL；不代替中位数预算。 |
+| `runs` | 每次成品不同，按与 ms 一致的顺序提供每次独立的 correct、output、review、artifact；任何一份成品退化即 FAIL。缺少某份或数量不符为 WARN（有已知失败则 FAIL）。旧格式一份成品代表所有次输出一致，只能用于这种情况。 |
+| `min_gain_ratio` | 默认 0.05，即目标中位数至少下降 5%；需同时满足新版最大值严格小于旧版最小值。可事先调整比例（0 到 1，0 仍要求实际下降），范围重叠保持 WARN。 |
 | `token_mode` | 无模型用量才用 `not_applicable`。设为 `measured` 时提供与耗时等长的 `tokens` 非负整数数组。可用 `limits_tokens` 指定中位数上限。 |
 
-**如何判定**　任一成品不达底线、确认退化或突破硬预算，整组 FAIL。缺旧版也检查新版的绝对底线。数据、评审依据或可比性不足时为 WARN。质量守住、目标实现并符合预算才能 PASS。旧版记录仍可读，只有 `correct` 和速度时会由 PASS 变成 WARN。通过只覆盖所给证据，还应复核实际操作、维护成本和持续使用效果。
+**如何判定**　任一成品不达底线、确认退化或突破硬预算，整组 FAIL。缺旧版也检查新版的绝对底线。数据、评审依据或可比性不足时为 WARN。质量守住、目标实现并符合预算才能 PASS。旧版记录仍可读，只有 `correct` 和速度时会由 PASS 变成 WARN。通过只覆盖所给证据，还应复核实际操作、维护成本和持续使用效果。声明的参考文件必须以 `--asset` 实际提供，即使只有字面文本判据；缺失不得 PASS。
 
 **怎样复核**　把 `fast` 的停笔信息改为未评，脚本应提示缺证。把 complete 改成只剩第13行，旧评语应失效。重新核对后缺失动作应判 FAIL。把缓存 B 的运行条件改掉，应停止计算前后差值。每次都用副本测试，保留原始记录。
+
+### v0.5 新增：逐次验证与独立 Token 目标
+
+[重复生成示例](examples/runs.json) 演示质量相等、耗时略增但仍在预算内的 Token 优化。四个候选分别为合格、一次遗漏、单次超时和波动过大：
+
+```sh
+python -I -B -X utf8 skills/optimization-check/scripts/compare.py examples/runs.json --candidate complete
+python -I -B -X utf8 skills/optimization-check/scripts/compare.py examples/runs.json --candidate missing
+python -I -B -X utf8 skills/optimization-check/scripts/compare.py examples/runs.json --candidate spike
+python -I -B -X utf8 skills/optimization-check/scripts/compare.py examples/runs.json --candidate volatile
+```
+
+预期退出码为 0、1、1、3。每份成品单独检查，依据共同的输入、环境及判据，同序配对旧版与新版样本；旧版只有一份且输出一致时可复用该成品。带 `runs` 的场景以逐次成品为准，不使用顶层的成品或评分代替任一份记录。若配对缺失，仍判断已知绝对错误，但不能宣称通过。JSON 输出中的 `quality_samples` 保留每次的评分与判定，`quality` 汇总最低分及最严重判定；不同方案的质量仍按各次各项分别比较，不用平均分抵消损失。
+
+稳健收益规则是低开销的保守筛查，不是统计显著性检验。以速度为目标时检查耗时，以 Token 为目标时检查 Token；没有可靠收益就扩大采样并复测，不能挑掉极端样本。没有真实测量也不得把节省额度当作事实。明确以质量提升为目标时，仍允许预算内的耗时增加。
 
 ## 三种用法
 

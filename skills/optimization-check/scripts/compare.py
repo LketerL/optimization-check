@@ -77,9 +77,26 @@ def read_assets(pairs):
     return assets
 
 
-def subject(data, run, key, assets):
+def run_cases(case):
+    """A legacy result represents identical output across all measurements.
+    Explicit runs hold one independently checked output per measurement.
+    """
+    if "runs" not in case:
+        return None
+    if not isinstance(case["runs"], list):
+        raise ValueError("runs 须为逐次成品数组")
+    return [mapping(item, ("correct", "output", "review", "artifact")) for item in case["runs"]]
+
+
+def sample_case(case, sample):
+    if sample is None:
+        return case
+    return dict(case["runs"][sample - 1], input=case.get("input"))
+
+
+def subject(data, run, key, assets, sample=None):
     """Identify a snapshot. Costs are not part of the work under review."""
-    case = run.get(key, {})
+    case = sample_case(run.get(key, {}), sample)
     rules = data.get("checks", {}).get(key, {})
     ref = mapping(data.get("references", {}).get(key, {}), ("text", "artifact"))
     if "text" in ref and not present(ref["text"]):
@@ -94,8 +111,11 @@ def subject(data, run, key, assets):
     ids = [obj["artifact"] for obj in (case, ref) if obj.get("artifact") is not None]
     if any(name not in assets for name in ids):
         return None
-    return digest(["optimization-check/v1", key, run["conditions"], case["input"], rules,
-                   case.get("output"), case.get("artifact"), ref, {i: assets[i] for i in ids}])
+    parts = ["optimization-check/v1", key, run["conditions"], case["input"], rules,
+             case.get("output"), case.get("artifact"), ref, {i: assets[i] for i in ids}]
+    if sample is not None:
+        parts.extend(["sample", sample])
+    return digest(parts)
 
 
 def binding(snapshot, label, score, evidence):
@@ -130,39 +150,49 @@ def requests(data, names, assets):
         run = data.get("before", {}) if name is None else data["candidates"][name]
         for key in CASES:
             case = run.get(key, {})
-            for label, spec in data.get("checks", {}).get(key, {}).items():
-                if "rubric" not in spec:
-                    continue
-                snap = subject(data, run, key, assets)
-                if not snap:
-                    raise ValueError("请先补齐条件、输入、成品和 --asset 文件")
-                if grade(case, label, "rubric", spec, snap) is None:
-                    forms.append(dict(candidate=name, task=key, criterion=label,
-                                      subject=snap, score=None, evidence=""))
+            runs = run_cases(case)
+            for sample in ([None] if runs is None else range(1, len(runs) + 1)):
+                item = sample_case(case, sample)
+                for label, spec in data.get("checks", {}).get(key, {}).items():
+                    if "rubric" not in spec:
+                        continue
+                    snap = subject(data, run, key, assets, sample)
+                    if not snap:
+                        raise ValueError("请先补齐条件、输入、成品和 --asset 文件")
+                    if grade(item, label, "rubric", spec, snap) is None:
+                        form = dict(candidate=name, task=key, criterion=label,
+                                    subject=snap, score=None, evidence="")
+                        if sample is not None:
+                            form["sample"] = sample
+                        forms.append(form)
     return forms
 
 
 def record(data, forms, names, assets):
-    pending = {(i["candidate"], i["task"], i["criterion"]): i["subject"]
+    pending = {(i["candidate"], i["task"], i["criterion"], i.get("sample")): i["subject"]
                for i in requests(data, names, assets)}
     if not isinstance(forms, list) or not forms:
         raise ValueError("需提供非空的复评表数组")
     changes = []
     for form in forms:
-        mapping(form, ("candidate", "task", "criterion", "subject", "score", "evidence"))
+        mapping(form, ("candidate", "task", "criterion", "subject", "score", "evidence", "sample"))
         if "candidate" not in form:
             raise ValueError("缺少 candidate，旧版应为 null")
         name, task, label = form["candidate"], form.get("task"), form.get("criterion")
         if (name is not None and not present(name)) or not present(task) or not present(label):
             raise ValueError("复评项标识错误")
-        snap = pending.pop((name, task, label), None)
+        sample = form.get("sample")
+        if sample is not None and (type(sample) is not int or sample < 1):
+            raise ValueError("sample 须为从 1 开始的整数")
+        snap = pending.pop((name, task, label, sample), None)
         if not snap or form.get("subject") != snap:
             raise ValueError("复评表已过期、重复或不在待评范围，请按当前成品重新评审")
         score, evidence = grade_score(form.get("score")), form.get("evidence")
         if not present(evidence):
             raise ValueError("复评须提供当前成品的具体依据")
         run = data["before"] if name is None else data["candidates"][name]
-        changes.append((run[task], label, dict(score=score, evidence=evidence,
+        case = run[task] if sample is None else run[task]["runs"][sample - 1]
+        changes.append((case, label, dict(score=score, evidence=evidence,
                                               binding=binding(snap, label, score, evidence))))
     for case, label, review in changes:
         case.setdefault("review", {})[label] = review
@@ -241,13 +271,67 @@ def assess_quality(pair, rules, comparable, snapshots, assets):
     return details, improved, fails, gaps
 
 
+def assess_runs(data, versions, key, pair, rules, comparable, assets):
+    """Assess each known sample, never hiding a failure behind missing samples."""
+    declared = [run_cases(c) for c in pair]
+    repeated = any(items is not None for items in declared)
+    count = max(1, *(len(items) if items is not None else 0 for items in declared),
+                *(len(samples(c, "ms")) for c in pair)) if repeated else 1
+    rows, fails, gaps = [], [], []
+    improved = False
+    for side, (case, items) in enumerate(zip(pair, declared)):
+        if items is not None and len(items) != len(samples(case, "ms")):
+            gaps.append("逐次成品数量与耗时样本不匹配")
+        if items is not None and case.get("correct") is False:
+            (fails if side else gaps).append("已声明存在错误成品")
+    for i in range(1, count + 1):
+        cases, snaps = [], []
+        for version, case, items in zip(versions, pair, declared):
+            sample = i if items is not None else None
+            if items is not None and i > len(items):
+                cases.append({})
+                snaps.append(None)
+            else:
+                cases.append(sample_case(case, sample))
+                snaps.append(subject(data, version, key, assets, sample))
+        row, gain, bad, missing = assess_quality(cases, rules, comparable, snaps, assets)
+        prefix = f"第 {i} 次：" if repeated else ""
+        fails.extend(prefix + msg for msg in bad)
+        gaps.extend(prefix + msg for msg in missing)
+        improved |= gain
+        for case in cases:
+            if case.get("artifact") is not None and not any("rubric" in r for r in rules.values()):
+                gaps.append(prefix + "文件成品需要对应的评审判据和证据")
+        rows.append(row)
+    # Retain every row; the legacy aggregate is the worst documented score.
+    details = {}
+    for label in rules:
+        entries = [row[label] for row in rows]
+        details[label] = dict(entries[0])
+        for side in ("before", "after"):
+            values = [entry[side] for entry in entries]
+            details[label][side] = None if None in values else min(values)
+        details[label]["status"] = verdict({entry["status"] for entry in entries})
+    return details, improved, fails, gaps, rows if repeated else None
+
+
+def stable_gain(x, y, minimum):
+    """Conservative observed-sample gate, not statistical significance."""
+    first, last = median(x), median(y)
+    return first > 0 and last < first and (first - last) / first >= minimum and max(y) < min(x)
+
+
 def _evaluate(data, name, assets):
-    mapping(data, ("before", "candidates", "limits_ms", "limits_tokens", "token_mode", "checks", "goal", "references"))
+    mapping(data, ("before", "candidates", "limits_ms", "limits_tokens", "token_mode", "checks", "goal", "references", "limits_max_ms", "min_gain_ratio"))
     mapping(data.get("references", {}), CASES)
     checks = mapping(data.get("checks", {}), CASES)
     goal = data.get("goal", "quality_first")
-    if goal not in ("quality_first", "speed", "quality"):
-        raise ValueError("goal 仅支持 quality_first、quality 或 speed")
+    if goal not in ("quality_first", "speed", "quality", "tokens"):
+        raise ValueError("goal 仅支持 quality_first、quality、speed 或 tokens")
+    minimum = number(data.get("min_gain_ratio", 0.05))
+    if minimum > 1:
+        raise ValueError("min_gain_ratio 须在 0 到 1 之间")
+    max_limits = mapping(data.get("limits_max_ms", {}), CASES)
     versions = mapping(data.get("candidates"))
     if not isinstance(name, str) or not name.strip() or name not in versions:
         raise ValueError("未找到指定方案")
@@ -257,22 +341,31 @@ def _evaluate(data, name, assets):
     report = {}
     statuses = set()
     for key in CASES:
-        fields = ("input", "correct", "ms", "tokens", "output", "review", "artifact")
+        fields = ("input", "correct", "ms", "tokens", "output", "review", "artifact", "runs")
         pair = [mapping(run.get(key, {}), fields) for run in (old, new)]
         comparable = same and match(pair[0].get("input"), pair[1].get("input"))
         rules = mapping(checks.get(key, {}))
-        snapshots = (None, None)
-        if any("rubric" in mapping(rule) for rule in rules.values()):
-            snapshots = [subject(data, run, key, assets) for run in (old, new)]
-        details, improved, fails, gaps = assess_quality(pair, rules, comparable, snapshots, assets)
-        if any(c.get("artifact") is not None for c in pair) and not any("rubric" in r for r in rules.values()):
-            gaps.append("文件成品需要对应的评审判据和证据")
+        details, improved, fails, gaps, rows = assess_runs(data, (old, new), key, pair,
+                                                            rules, comparable, assets)
+        ref = data.get("references", {}).get(key, {})
+        if ref.get("artifact") is not None and ref["artifact"] not in assets:
+            gaps.append("缺少已声明的参考文件，请提供 --asset")
         result = dict(quality=details, quality_status="FAIL" if fails else "WARN" if gaps else "PASS",
                       comparable=comparable)
+        if rows is not None:
+            result["quality_samples"] = rows
         if key == "target" and goal == "quality" and not improved:
             gaps.append("未证实目标成品质量提升")
         if mode not in ("measured", "not_applicable"):
             gaps.append("未说明是否适用 Token 计量")
+        if key == "target" and goal == "tokens" and mode != "measured":
+            gaps.append("Token 优化目标需要实测 Token")
+        max_cap = max_limits.get(key)
+        if max_cap is not None:
+            number(max_cap)
+            times = samples(pair[1], "ms")
+            if times and max(times) > max_cap:
+                fails.append(f"单次最高 ms 超过预算 {max_cap}")
         for metric in ("ms", "tokens"):
             cap = mapping(data.get("limits_" + metric, {}), CASES).get(key)
             if cap is not None:
@@ -300,9 +393,12 @@ def _evaluate(data, name, assets):
                 raise ValueError("中位数超出数值范围")
             result[metric] = [first, last]
             result[metric + "_n"] = len(x)
+            if metric == "ms":
+                result["max_ms"] = [max(x), max(y)]
             need_speed = goal == "speed" or (goal == "quality_first" and not improved)
-            if key == "target" and need_speed and metric == "ms" and last >= first:
-                gaps.append("目标耗时没有下降")
+            need_gain = (need_speed and metric == "ms") or (goal == "tokens" and metric == "tokens")
+            if key == "target" and need_gain and not stable_gain(x, y, minimum):
+                gaps.append(f"目标 {metric} 收益未达阈值或样本波动重叠，需复测")
             if metric == "tokens" and last > first and cap is None:
                 gaps.append("Token 增加，未给出可接受预算")
         status = "FAIL" if fails else "WARN" if gaps else "PASS"
@@ -333,18 +429,29 @@ def check_peer_reviews(data, results, assets):
             if not report[key]["comparable"]:
                 continue
             case = data["candidates"][name][key]
-            for label, item in report[key]["quality"].items():
-                if item["kind"] != "rubric" or item["after"] is None:
+            rows = report[key].get("quality_samples", [report[key]["quality"]])
+            repeated = "quality_samples" in report[key]
+            items = run_cases(case)
+            for index, row in enumerate(rows, 1):
+                if items is not None and index > len(items):
                     continue
-                group = groups.setdefault((product(case, assets), label), {})
-                group[name] = item["after"]
+                delivered = sample_case(case, index if items is not None else None)
+                for label, item in row.items():
+                    if item["kind"] != "rubric" or item["after"] is None:
+                        continue
+                    group = groups.setdefault((product(delivered, assets), label), [])
+                    group.append((name, index if repeated else None, item["after"]))
         for (_, label), scores in groups.items():
-            if len(set(scores.values())) < 2:
+            if len({score for _, _, score in scores}) < 2:
                 continue
-            for name in scores:
+            for name, index, _ in scores:
                 report = results[name]
                 row = report[key]
                 item = row["quality"][label]
+                if index is not None:
+                    sample = row["quality_samples"][index - 1][label]
+                    if sample["status"] == "PASS":
+                        sample["status"] = "WARN"
                 if item["status"] == "PASS":
                     item["status"] = "WARN"
                     row["reasons"].append(f"{label} 候选方案的相同成品评分不一致，请复核")
@@ -365,9 +472,16 @@ def _compare(data, names, assets):
     leaders = set(passing)
     for key in CASES:
         for label in data["checks"][key]:
-            scores = {n: r[key]["quality"][label]["after"] for n, r in passing.items()}
-            best = max(scores.values())
-            leaders.intersection_update(n for n, score in scores.items() if score == best)
+            series = {n: [row[label]["after"] for row in r[key].get("quality_samples", [r[key]["quality"]])]
+                      for n, r in passing.items()}
+            count = max(map(len, series.values()))
+            if any(len(values) not in (1, count) for values in series.values()):
+                leaders.clear()
+                continue
+            for i in range(count):
+                scores = {n: values[0 if len(values) == 1 else i] for n, values in series.items()}
+                best = max(scores.values())
+                leaders.intersection_update(n for n, score in scores.items() if score == best)
     for name, report in passing.items():
         if not leaders:
             preference = "tradeoff"
@@ -423,12 +537,49 @@ def self_test():
             product({"output": "a", "artifact": "y"}, {"y": "2"})):
         raise SelfTestFailure("同文不同附件")
     passed.append("同文不同附件")
+
+    # Fixed v0.5 controls through the same evaluator used by CLI and API.
+    baseline = dict(base, ms=[100, 100, 100], tokens=[100, 100, 100])
+    latest = dict(baseline, ms=[50, 50, 50], tokens=[80, 80, 80])
+    data = {"limits_ms": {"ordinary": 200, "target": 200},
+            "token_mode": "measured",
+            "checks": {key: {"id": {"equals": "ID=7"}} for key in CASES},
+            "before": {"conditions": "local", "ordinary": baseline, "target": baseline},
+            "candidates": {"v": {"conditions": "local", "ordinary": dict(baseline), "target": latest}}}
+
+    def expect_combined(label, expected, quality="PASS"):
+        try:
+            result = _compare(data, ["v"], {})["v"]
+            if (result["status"], result["quality_status"]) != (expected, quality):
+                raise SelfTestFailure(label)
+        except Exception as exc:
+            raise SelfTestFailure(label) from exc
+        passed.append(label)
+
+    latest["runs"] = [dict(output="ID=7", correct=True) for _ in range(3)]
+    expect_combined("逐次成品完整", "PASS")
+    latest["runs"][1]["output"] = "ID=0"
+    expect_combined("单次成品退化", "FAIL", "FAIL")
+    latest["runs"][1]["output"] = "ID=7"
+    latest["runs"].pop()
+    expect_combined("缺逐次成品", "WARN", "WARN")
+    latest.pop("runs")
+    latest["ms"] = [30, 40, 150]
+    expect_combined("表面提速但样本重叠", "WARN")
+    data["limits_max_ms"] = {"target": 100}
+    expect_combined("单次耗时超预算", "FAIL")
+    data.pop("limits_max_ms")
+    latest["ms"] = [110, 110, 110]
+    data["goal"] = "tokens"
+    expect_combined("独立 Token 收益", "PASS")
+    data["references"] = {"target": {"artifact": "spec"}}
+    expect_combined("声明参考文件缺失", "WARN", "WARN")
     return passed
 
 
 def evaluate(data, name, assets=None):
     self_test()
-    return _evaluate(data, name, assets or {})
+    return _compare(data, [name], assets or {})[name]
 
 
 def compare_candidates(data, names, assets=None):
@@ -454,7 +605,9 @@ def main(argv=None):
                 "每项用 equals、contains、excludes 之一检查文本，或给 rubric 和最低分 min。"
                 "评审在每版 review 中按同名项提供 score、evidence 和 binding，需有 output 或成品标识 artifact。复评先 --request，再 --record 表 --out 新文件。"
                 "确认任何一项质量退化即失败。只有 correct 不能通过。"
-                "goal 默认 quality_first，优先成品，质量相当再比速度。也可指定 quality 或 speed。limits_ms 按任务给出中位数上限。"
+                "runs 可逐次提供 correct、output、review、artifact；复评表 sample 从 1 开始。"
+                "goal 默认 quality_first，也可指定 quality、speed 或 tokens。limits_ms 是中位数上限，limits_max_ms 是单次上限。"
+                "min_gain_ratio 默认 0.05，要求目标中位数下降且采样范围不重叠。"
                 "token_mode 为 measured 时各任务还需等长 tokens 数组，可给 limits_tokens。"
                 "无模型用量时填 not_applicable。退出码 0 通过、1 失败、2 输入错误、3 警告。")
     )
@@ -517,12 +670,17 @@ def main(argv=None):
                     x, y = (entry[k] if entry[k] is not None else "未验" for k in ("before", "after"))
                     grades = f"{x} → {y}" if row["comparable"] else f"新版 {y}，不可对照"
                     print(f"    {criterion} · {grades} · 底线 {entry['min']} · {entry['status']}")
+                if "quality_samples" in row:
+                    for i, sample in enumerate(row["quality_samples"], 1):
+                        print(f"    第 {i} 次成品 · " + "、".join(f"{label}: {item['status']}" for label, item in sample.items()))
                 for reason in row["reasons"]:
                     print(f"    {reason}")
                 for metric in ("ms", "tokens"):
                     if metric in row:
                         x, y = row[metric]
                         print(f"    {x} → {y} {metric}（各 {row[metric + '_n']} 次）")
+                if "max_ms" in row:
+                    print(f"    单次最高耗时 {row['max_ms'][0]} → {row['max_ms'][1]} ms")
     return CODES[verdict({r["status"] for r in results.values()})]
 
 
