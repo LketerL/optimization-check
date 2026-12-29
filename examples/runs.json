@@ -1,0 +1,238 @@
+{
+  "goal": "tokens",
+  "token_mode": "measured",
+  "limits_ms": {
+    "ordinary": 130,
+    "target": 130
+  },
+  "limits_max_ms": {
+    "target": 150
+  },
+  "checks": {
+    "ordinary": {
+      "检索结果": {
+        "equals": "ID=7"
+      }
+    },
+    "target": {
+      "检索结果": {
+        "equals": "ID=7"
+      }
+    }
+  },
+  "before": {
+    "conditions": "固定输入与环境",
+    "ordinary": {
+      "input": "检索A",
+      "correct": true,
+      "output": "ID=7",
+      "ms": [
+        100,
+        101,
+        102
+      ],
+      "tokens": [
+        100,
+        101,
+        102
+      ]
+    },
+    "target": {
+      "input": "检索A",
+      "correct": true,
+      "output": "ID=7",
+      "ms": [
+        100,
+        101,
+        102
+      ],
+      "tokens": [
+        100,
+        101,
+        102
+      ]
+    }
+  },
+  "candidates": {
+    "complete": {
+      "conditions": "固定输入与环境",
+      "ordinary": {
+        "input": "检索A",
+        "correct": true,
+        "output": "ID=7",
+        "ms": [
+          100,
+          101,
+          102
+        ],
+        "tokens": [
+          100,
+          101,
+          102
+        ]
+      },
+      "target": {
+        "input": "检索A",
+        "ms": [
+          110,
+          111,
+          112
+        ],
+        "tokens": [
+          70,
+          71,
+          72
+        ],
+        "runs": [
+          {
+            "correct": true,
+            "output": "ID=7"
+          },
+          {
+            "correct": true,
+            "output": "ID=7"
+          },
+          {
+            "correct": true,
+            "output": "ID=7"
+          }
+        ]
+      }
+    },
+    "missing": {
+      "conditions": "固定输入与环境",
+      "ordinary": {
+        "input": "检索A",
+        "correct": true,
+        "output": "ID=7",
+        "ms": [
+          100,
+          101,
+          102
+        ],
+        "tokens": [
+          100,
+          101,
+          102
+        ]
+      },
+      "target": {
+        "input": "检索A",
+        "ms": [
+          110,
+          111,
+          112
+        ],
+        "tokens": [
+          70,
+          71,
+          72
+        ],
+        "runs": [
+          {
+            "correct": true,
+            "output": "ID=7"
+          },
+          {
+            "correct": true,
+            "output": "ID=0"
+          },
+          {
+            "correct": true,
+            "output": "ID=7"
+          }
+        ]
+      }
+    },
+    "spike": {
+      "conditions": "固定输入与环境",
+      "ordinary": {
+        "input": "检索A",
+        "correct": true,
+        "output": "ID=7",
+        "ms": [
+          100,
+          101,
+          102
+        ],
+        "tokens": [
+          100,
+          101,
+          102
+        ]
+      },
+      "target": {
+        "input": "检索A",
+        "ms": [
+          110,
+          111,
+          151
+        ],
+        "tokens": [
+          70,
+          71,
+          72
+        ],
+        "runs": [
+          {
+            "correct": true,
+            "output": "ID=7"
+          },
+          {
+            "correct": true,
+            "output": "ID=7"
+          },
+          {
+            "correct": true,
+            "output": "ID=7"
+          }
+        ]
+      }
+    },
+    "volatile": {
+      "conditions": "固定输入与环境",
+      "ordinary": {
+        "input": "检索A",
+        "correct": true,
+        "output": "ID=7",
+        "ms": [
+          100,
+          101,
+          102
+        ],
+        "tokens": [
+          100,
+          101,
+          102
+        ]
+      },
+      "target": {
+        "input": "检索A",
+        "ms": [
+          110,
+          111,
+          112
+        ],
+        "tokens": [
+          50,
+          60,
+          120
+        ],
+        "runs": [
+          {
+            "correct": true,
+            "output": "ID=7"
+          },
+          {
+            "correct": true,
+            "output": "ID=7"
+          },
+          {
+            "correct": true,
+            "output": "ID=7"
+          }
+        ]
+      }
+    }
+  }
+}
